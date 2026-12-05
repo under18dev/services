@@ -244,7 +244,7 @@ const OperationSection: FC<{
 }> = ({ title, description, children }) => (
   <section class="flex flex-col gap-3 border-t border-border pt-5 first:border-t-0 first:pt-0">
     <div class="flex flex-col gap-1">
-      <h3 class="text-sm font-medium">{title}</h3>
+      <h4 class="text-sm font-medium">{title}</h4>
       <p class={HINT_CLASS}>{description}</p>
     </div>
     {children}
@@ -275,7 +275,7 @@ export const ClientDetailPage: FC<ClientDetailPageProps> = ({
     brandHref="/"
     stylesheet={KIWA_STYLESHEET_PATH}
     heading={client.name}
-    lead="OAuth クライアントの詳細です。確かめてから、同じ画面の「操作」タブで変更できます。"
+    lead="OAuth クライアントの詳細です。確かめてから、同じ画面で変更できます。"
     scripts={[ISLAND_PATH]}
   >
     {/*
@@ -506,25 +506,28 @@ export const ClientDetailPage: FC<ClientDetailPageProps> = ({
           </OperationSection>
 
           {/*
-            **赤くするのは失効のときだけ。** 解除は押してもやり直せる普通の
-            操作なので（冒頭の「有効化は確認を挟まない」）、枠も見出しも
-            ほかの区切りと同じ色にする。
+            **赤くするのは、この画面から失効させられるときだけ。** 解除は
+            押してもやり直せる普通の操作で（冒頭の「有効化は確認を挟まない」）、
+            u18 公式はここから失効できない。どちらも枠と見出しをほかの区切りと
+            同じ色にする。
           */}
           <section
             class={cn(
               "flex flex-col gap-3 rounded-lg border p-4",
-              client.disabledAt === null ? "border-destructive/30" : "border-border",
+              !client.isFirstParty && client.disabledAt === null
+                ? "border-destructive/30"
+                : "border-border",
             )}
           >
             <div class="flex flex-col gap-1">
-              <h3
+              <h4
                 class={cn(
                   "text-sm font-medium",
-                  client.disabledAt === null ? "text-destructive" : null,
+                  !client.isFirstParty && client.disabledAt === null ? "text-destructive" : null,
                 )}
               >
                 {client.disabledAt === null ? "失効" : "失効の解除"}
-              </h3>
+              </h4>
               {client.isFirstParty ? null : client.disabledAt === null ? (
                 <p class={HINT_CLASS}>
                   失効させると、このクライアントでの新しい認可は通らなくなります。
@@ -553,9 +556,13 @@ export const ClientDetailPage: FC<ClientDetailPageProps> = ({
             ) : disableConfirm ? (
               <div class={ITEM_BODY_CLASS}>
                 <p class={ITEM_META_CLASS} role="alert">
+                  {/*
+                    **「元に戻せません」とは書かない。** #551 で解除の経路が
+                    入った（一次パーティはこの確認自体に来ない）。
+                  */}
                   {client.name} を失効させます。
-                  <strong>この操作は管理画面から元に戻せません。</strong>
-                  以後このクライアントでの新しい認可は通らなくなります。
+                  <strong>以後このクライアントでの新しい認可は通らなくなります。</strong>
+                  戻すときは、この画面の「失効を解除する」から行います。
                 </p>
                 <div class={ITEM_ACTIONS_CLASS}>
                   <form method="post" action="/clients/disable">

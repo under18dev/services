@@ -107,8 +107,8 @@ function cameFromDetail(form: FormData): boolean {
  * `userId` はクライアントの対象ではなく**操作した管理者**なので
  * （`delegated-disable-oauth-client.use-case.ts` 等の JSDoc）、ここでは
  * 絞り込みを広げるのではなく、**クライアント全体の管理操作の直近**を
- * イベント名ごとに引いて束ねる**——3b と合意した「出せるものを出し、
- * 絞り込みは別便にする」判断。`resolve` / `authenticate` のように
+ * イベント名ごとに引いて束ねる。この 1 件への絞り込みは、3b と合意した
+ * とおり別便にしていた——それが下の節である。`resolve` / `authenticate` のように
  * リクエストのたびに積む運用ログは対象に含めない（量が桁違いで、
  * 管理操作の記録が埋もれるため）。
  *
@@ -208,7 +208,7 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
     const session = c.get("session");
     const clientType = form.get("client_type")?.toString();
     if (clientType !== "confidential" && clientType !== "public") {
-      return renderClientsPage(c, { error: "種別を選んでください。" });
+      return renderClientsPage(c, { error: "種別を選んでください。", registerFailed: true });
     }
 
     const redirectUris = redirectUrisFromForm(form.get("redirect_uris")?.toString() ?? "");
@@ -228,7 +228,10 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
     });
 
     if (!result.ok) {
-      return renderClientsPage(c, { error: createFailureMessage(result.error.code) });
+      return renderClientsPage(c, {
+        error: createFailureMessage(result.error.code),
+        registerFailed: true,
+      });
     }
 
     return renderClientsPage(c, { created: result.value });
@@ -435,7 +438,7 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
  */
 async function renderClientsPage(
   c: Context<AppBindings>,
-  extra: { created?: CreatedClient; error?: string; notice?: string },
+  extra: { created?: CreatedClient; error?: string; notice?: string; registerFailed?: boolean },
 ): Promise<Response> {
   const container = c.get("container");
   const session = c.get("session");
@@ -464,6 +467,7 @@ async function renderClientsPage(
       {...(extra.created === undefined ? {} : { created: extra.created })}
       {...(extra.error === undefined ? {} : { error: extra.error })}
       {...(extra.notice === undefined ? {} : { notice: extra.notice })}
+      registerFailed={extra.registerFailed ?? false}
     />,
   );
 }

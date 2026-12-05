@@ -110,9 +110,9 @@ describe("カード詳細のタップ履歴グラフ（#512・#513）", () => {
  * 戻ってしまった場合もここで拾える。
  */
 describe("クライアント失効の確認カード（#548）", () => {
-  it("「元に戻せません」の文言と、確定・取り消しの両方のボタンが出る", () => {
+  it("失効の確認文と、確定・取り消しの両方のボタンが出る", () => {
     const html = pageHtml("clients-detail-disable-confirm");
-    expect(html).toContain("この操作は管理画面から元に戻せません");
+    expect(html).toContain("以後このクライアントでの新しい認可は通らなくなります");
 
     // **確定ボタンは塗りの destructive。** `getButtonClasses("destructive")`
     // の variant 由来の class（`bg-destructive`）を持つ「本当に失効させる」

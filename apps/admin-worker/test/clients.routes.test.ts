@@ -1266,7 +1266,9 @@ describe("POST /clients/disable", () => {
     expect(calls.disableOAuthClient).toHaveLength(0);
     const html = await response.text();
     expect(html).toContain("Confirm Target");
-    expect(html).toContain("この操作は管理画面から元に戻せません");
+    expect(html).toContain("以後このクライアントでの新しい認可は通らなくなります");
+    // #551 で解除できるようになったので、「元に戻せません」とは書かない。
+    expect(html).not.toContain("元に戻せません");
     expect(html).toContain('name="confirm" value="true"');
   });
 

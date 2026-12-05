@@ -125,6 +125,11 @@ export type ClientsPageProps = {
   readonly error?: string;
   /** 直前の失効が成功したときの 1 文。 */
   readonly notice?: string;
+  /**
+   * 直前の**登録**が失敗したか。立っていれば登録フォームを開いて出す。
+   * `error` だけで決めないのは、登録以外の操作の失敗でも `error` が立つため。
+   */
+  readonly registerFailed?: boolean;
 };
 
 /**
@@ -382,6 +387,7 @@ export const ClientsPage: FC<ClientsPageProps> = ({
   created,
   error,
   notice,
+  registerFailed = false,
 }) => {
   const disabledCount = clients.filter((client) => client.disabledAt !== null).length;
   return (
@@ -420,7 +426,7 @@ export const ClientsPage: FC<ClientsPageProps> = ({
           **畳んで置く**（冒頭の「登録フォームは畳んでおく」）。失敗して
           戻ってきたときだけ開く。
         */}
-        <details class="group" open={error !== undefined}>
+        <details class="group" open={registerFailed}>
           <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-6 [&::-webkit-details-marker]:hidden">
             <span class="flex flex-col gap-1">
               <span class="font-medium leading-none">新しいクライアントを登録する</span>
@@ -455,7 +461,7 @@ export const ClientsPage: FC<ClientsPageProps> = ({
                 class={INPUT_CLASS}
                 type="search"
                 data-filter="clients-table"
-                placeholder="名前・client_id・持ち主で絞り込み"
+                placeholder="この一覧から絞り込み"
                 aria-label="クライアントの一覧を絞り込む"
                 hidden
               />
