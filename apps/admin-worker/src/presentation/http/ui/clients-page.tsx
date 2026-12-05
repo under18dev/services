@@ -3,10 +3,18 @@ import {
   Badge,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   KiwaShell,
   Separator,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  cn,
   getButtonClasses,
 } from "@u18/web-ui/kiwa";
 import {
@@ -18,7 +26,6 @@ import {
   ITEM_RAW_CLASS,
   ITEM_TITLE_CLASS,
   LABEL_CLASS,
-  LIST_CLASS,
 } from "@u18/web-ui/kiwa/island-classes";
 import type { FC } from "hono/jsx";
 import { CSRF_FIELD_NAME } from "../csrf";
@@ -78,14 +85,28 @@ import { UserRef } from "./user-ref";
  * 運営だけが `app.ts` のガードを通って辿り着く別アプリなので、ここへ来る
  * 時点で全員が運営である（`nfc-page.tsx` と同じ判断）。
  *
- * ## 絞り込みとコピーは `admin-island.ts` が付ける（#470）
+ * ## 絞り込み・並べ替え・コピーは `admin-island.ts` が付ける（#470）
  *
- * 一覧は `<ul>` であって `<table>` ではない——`data-filter` をテーブルに
- * 限定しなかった理由がこれ（`ui/client/README.md` を参照）。`client_id` /
- * `client_secret` にコピーボタンを添える。**`client_secret` の値自体は
- * サーバーが描く。** JS はボタンを有効化するだけで、値をアイランドに
- * 持たせない（冒頭の「コピーボタンを後から足すならアイランドでよい。
- * 値そのものをアイランドに描かせないこと」のとおり）。
+ * `client_id` / `client_secret` にコピーボタンを添える。**`client_secret`
+ * の値自体はサーバーが描く。** JS はボタンを有効化するだけで、値を
+ * アイランドに持たせない（冒頭の「コピーボタンを後から足すならアイランドで
+ * よい。値そのものをアイランドに描かせないこと」のとおり）。
+ *
+ * ## 一覧は表で、1 件 1 行（`/users`・`/nfc` と同じ形）
+ *
+ * かつては `<ul>` に 1 件 7 行（scope・redirect_uri・表示用 URL まで）を
+ * 縦に積んでいて、件と件の境目が読めなかった。**一覧で要るのは「どれを
+ * 開くか」を決める材料だけ**なので、名前・client_id・種別・状態・持ち主・
+ * 登録日に絞った。scope と redirect_uri は詳細（`/clients/:clientId`）の
+ * タブにある。
+ *
+ * ## 登録フォームは畳んでおく
+ *
+ * 登録は運営だけが稀に叩く操作で、画面に来る用件の大半は「探して開く」
+ * である。上に開いたままのフォームが一覧を画面の下半分へ押し出していた
+ * ので、`<details>` に畳んだ（JS 無しで開閉できる）。**登録に失敗して
+ * 戻ってきたときは開いて出す**——閉じていると、何を直せばよいのかを
+ * 探すところから始まる。
  */
 
 export type CreatedClient = {
@@ -104,6 +125,11 @@ export type ClientsPageProps = {
   readonly error?: string;
   /** 直前の失効が成功したときの 1 文。 */
   readonly notice?: string;
+  /**
+   * 直前の**登録**が失敗したか。立っていれば登録フォームを開いて出す。
+   * `error` だけで決めないのは、登録以外の操作の失敗でも `error` が立つため。
+   */
+  readonly registerFailed?: boolean;
 };
 
 /**
@@ -181,74 +207,177 @@ const SecretOnce: FC<{ readonly created: CreatedClient }> = ({ created }) => (
   </Card>
 );
 
-/** 1 行ぶん。**操作は持たない**（#508）——持ち主・表示用 URL・失効は詳細へ。 */
+/** コピーボタン。**値はサーバーが描き、JS はボタンを有効化するだけ**（#470）。 */
+const CopyButton: FC<{ readonly value: string }> = ({ value }) => (
+  <button
+    type="button"
+    class="shrink-0 text-xs text-foreground-muted underline underline-offset-4 hover:text-foreground"
+    data-copy={value}
+    hidden
+  >
+    コピー
+  </button>
+);
+
+/**
+ * 1 行ぶん。**操作は持たない**（#508）——持ち主・表示用 URL・失効は詳細へ。
+ *
+ * **redirect_uri・scope・表示用 URL は一覧に出さない**（冒頭の「一覧は表で、
+ * 1 件 1 行」）。どれも詳細のタブで読める。
+ */
 const ClientRow: FC<{
   readonly client: OAuthClientSummary;
   readonly ownerRefs: ReadonlyMap<string, UserRefAdmin>;
 }> = ({ client, ownerRefs }) => (
-  <li class={ITEM_BODY_CLASS}>
-    <div class={ITEM_TITLE_CLASS}>
+  <TableRow>
+    <TableCell class="whitespace-normal">
+      <div class={ITEM_TITLE_CLASS}>
+        {/*
+          **行から詳細（`/clients/:clientId`、#473）へ入る導線（#502）。**
+          `/users`（#455）・`/nfc`（#481）と同じ規則——人がその行を見分ける
+          のに使う表示名をリンクにし、`client_id` は隣の列で読む・コピーする
+          場所のまま動かさない。
+        */}
+        <a
+          href={`/clients/${encodeURIComponent(client.clientId)}`}
+          class="underline underline-offset-4"
+        >
+          {client.name}
+        </a>
+        {client.isFirstParty ? <Badge variant="secondary">u18 公式</Badge> : null}
+      </div>
+    </TableCell>
+    <TableCell class="whitespace-normal">
+      <div class="flex items-center gap-2">
+        <span class={ITEM_RAW_CLASS}>{client.clientId}</span>
+        <CopyButton value={client.clientId} />
+      </div>
+    </TableCell>
+    <TableCell>
+      {client.clientType === "public" ? (
+        <Badge variant="outline">public</Badge>
+      ) : (
+        <span class={ITEM_META_CLASS}>confidential</span>
+      )}
+    </TableCell>
+    <TableCell>
+      {client.disabledAt === null ? (
+        <Badge variant="success">有効</Badge>
+      ) : (
+        <Badge variant="destructive">失効済み</Badge>
+      )}
+    </TableCell>
+    {/*
+      **持ち主も名前で出す（#482）。** 詳細だけ名前で一覧が生の ID だと、
+      同じ画面の 2 つの表示が食い違う。`resolveUserRefs` はまとめ引きなので、
+      行数が増えても Service Binding の往復は増えない（`user-refs.ts` の冒頭）。
+    */}
+    <TableCell class="whitespace-normal">
+      <UserRef id={client.ownerUserId} refs={ownerRefs} />
+    </TableCell>
+    <TableCell>{formatDateTime(client.createdAt)}</TableCell>
+  </TableRow>
+);
+
+/** 欄の下に添える補足。ラベルに括弧で詰め込むと、どれが名前か読めなくなる。 */
+const HINT_CLASS = "text-xs/relaxed text-foreground-muted";
+
+/** 種別のラジオ 1 つぶん。**選んだものが枠ごと色で分かる**（`has-checked`）。 */
+const ClientTypeOption: FC<{
+  readonly value: "confidential" | "public";
+  readonly title: string;
+  readonly description: string;
+}> = ({ value, title, description }) => (
+  <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:bg-background-subtle has-checked:border-primary has-checked:bg-primary-soft">
+    <input type="radio" name="client_type" value={value} required class="mt-1" />
+    <span class="flex flex-col gap-0.5">
+      <span class="text-sm font-medium">{title}</span>
+      <span class={HINT_CLASS}>{description}</span>
+    </span>
+  </label>
+);
+
+const RegisterForm: FC<{ readonly csrfToken: string }> = ({ csrfToken }) => (
+  <form method="post" action="/clients" class="flex flex-col gap-5">
+    <input type="hidden" name={CSRF_FIELD_NAME} value={csrfToken} />
+    <label class={FIELD_CLASS}>
+      <span class={LABEL_CLASS}>表示名</span>
+      <input class={INPUT_CLASS} type="text" name="name" required maxlength={255} />
+      <span class={HINT_CLASS}>同意画面で利用者に見える名前です。</span>
+    </label>
+    <fieldset class={FIELD_CLASS}>
+      <legend class={cn(LABEL_CLASS, "mb-1.5")}>種別</legend>
       {/*
-        **行から詳細（`/clients/:clientId`、#473）へ入る導線（#502）。**
-        `/users`（#455）・`/nfc`（#481）と同じ規則——人がその行を見分ける
-        のに使う表示名をリンクにし、`client_id` は下の読む・コピーする
-        場所のまま動かさない。
+        **既定を confidential にしない。** 取り違えると、秘密を
+        持てない SPA に秘密が発行される。選ばせる。
       */}
-      <a
-        href={`/clients/${encodeURIComponent(client.clientId)}`}
-        class="underline underline-offset-4"
-      >
-        {client.name}
-      </a>
-      {client.isFirstParty ? <Badge variant="secondary">u18 公式</Badge> : null}
-      {client.clientType === "public" ? <Badge variant="outline">public</Badge> : null}
-      {client.disabledAt === null ? null : <Badge variant="destructive">失効済み</Badge>}
+      <div class="grid gap-2 sm:grid-cols-2">
+        <ClientTypeOption
+          value="confidential"
+          title="confidential"
+          description="サーバー側で client_secret を保管できるアプリ。"
+        />
+        <ClientTypeOption
+          value="public"
+          title="public"
+          description="SPA やネイティブアプリ。秘密を持たず PKCE を使う。"
+        />
+      </div>
+    </fieldset>
+    <label class={FIELD_CLASS}>
+      <span class={LABEL_CLASS}>Redirect URI</span>
+      {/*
+        **完全一致で照合される。** 末尾のスラッシュ 1 つで認可が
+        通らなくなるので、登録した実物をそのまま書く。
+      */}
+      <textarea
+        class={cn(INPUT_CLASS, "h-auto min-h-20 py-2 font-mono text-xs")}
+        name="redirect_uris"
+        rows={3}
+        required
+      />
+      <span class={HINT_CLASS}>
+        1 行に 1 つ。完全一致で照合するので、末尾の / まで実物どおりに書いてください。
+      </span>
+    </label>
+    <div class="grid gap-5 sm:grid-cols-2">
+      <label class={FIELD_CLASS}>
+        <span class={LABEL_CLASS}>scope</span>
+        <input
+          class={INPUT_CLASS}
+          type="text"
+          name="scopes"
+          maxlength={255}
+          placeholder="openid profile email"
+        />
+        <span class={HINT_CLASS}>空欄なら openid profile email。</span>
+      </label>
+      <label class={FIELD_CLASS}>
+        <span class={LABEL_CLASS}>ロゴの URL</span>
+        <input
+          class={INPUT_CLASS}
+          type="url"
+          name="logo_url"
+          maxlength={2048}
+          placeholder="https://"
+        />
+        <span class={HINT_CLASS}>省略可。https のみ。</span>
+      </label>
     </div>
-    <div class="flex items-center gap-2">
-      <p class={ITEM_RAW_CLASS}>{client.clientId}</p>
-      <button
-        type="button"
-        class="shrink-0 text-xs text-foreground underline underline-offset-4"
-        data-copy={client.clientId}
-        hidden
-      >
-        コピー
+    {/*
+      **`is_first_party` の欄は無い。** 契約の入力に項目が無く、
+      ここから同意画面の省略は取れない。一次パーティの登録は
+      `scripts/oauth-client.mjs --first-party` だけに残っている。
+    */}
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+      <p class={HINT_CLASS}>
+        ここから登録したクライアントでは、利用者に必ず同意画面が表示されます。
+      </p>
+      <button type="submit" class={getButtonClasses("default")}>
+        登録する
       </button>
     </div>
-    <p class={ITEM_META_CLASS}>
-      登録 {formatDateTime(client.createdAt)}
-      {client.disabledAt === null ? "" : ` / 失効 ${formatDateTime(client.disabledAt)}`}
-    </p>
-    <p class={ITEM_META_CLASS}>scope: {client.scopes.join(" ")}</p>
-    <ul class={LIST_CLASS}>
-      {client.redirectUris.map((uri) => (
-        /*
-          **リンクにしない。** 登録された宛先は「認可コードを届けてよい
-          場所」であって、運営が開いてよい場所ではない。押せるようにすると、
-          一覧を見ただけで第三者のサーバーへ遷移する導線になる。
-        */
-        <li class={ITEM_RAW_CLASS}>{uri}</li>
-      ))}
-    </ul>
-    <p class={ITEM_META_CLASS}>
-      持ち主: <UserRef id={client.ownerUserId} refs={ownerRefs} />
-    </p>
-    {/*
-      **詳細（`/clients/:clientId`、#473）はすでに名前で出ている。** 一覧
-      だけ生の ID のままだと、同じ画面の 2 つの表示が食い違う（#482）。
-      `resolveUserRefs` はまとめ引きなので、一覧の行数が増えても
-      Service Binding の往復は増えない（`user-refs.ts` の冒頭）。
-      **持ち主の変更フォームは詳細へ移した（#508）。** ここは読むだけ。
-    */}
-    <p class={ITEM_META_CLASS}>表示用 URL: {client.appUrl ?? "—"}</p>
-    {/*
-      **ここではリンクにしない。** 管理画面での確認用の値であって、
-      運営が押して開くための導線ではない——利用者向けの `/account/apps`
-      側だけがリンクにする（#457）。**変更フォームは詳細へ移した
-      （#508）。** 失効の可否（一次パーティは不可）も同様——操作自体が
-      無い画面に、操作できない理由を書く意味が無い。
-    */}
-  </li>
+  </form>
 );
 
 export const ClientsPage: FC<ClientsPageProps> = ({
@@ -258,121 +387,105 @@ export const ClientsPage: FC<ClientsPageProps> = ({
   created,
   error,
   notice,
-}) => (
-  <KiwaShell
-    title="OAuth クライアント"
-    nav={ADMIN_NAV_GROUPS}
-    current="clients"
-    brandHref="/"
-    stylesheet={KIWA_STYLESHEET_PATH}
-    heading="OAuth クライアント"
-    lead="クライアント名を押すと詳細が開き、持ち主・表示用 URL の変更と失効はそこから行います。この画面は検索・並べ替えと新規登録が主な役目です。"
-    scripts={[ISLAND_PATH]}
-  >
-    {error === undefined ? null : (
+  registerFailed = false,
+}) => {
+  const disabledCount = clients.filter((client) => client.disabledAt !== null).length;
+  return (
+    <KiwaShell
+      title="OAuth クライアント"
+      nav={ADMIN_NAV_GROUPS}
+      current="clients"
+      brandHref="/"
+      stylesheet={KIWA_STYLESHEET_PATH}
+      heading="OAuth クライアント"
+      lead="名前を押すと詳細が開きます。持ち主・表示用 URL の変更と失効は詳細から行います。"
+      scripts={[ISLAND_PATH]}
+    >
+      {error === undefined ? null : (
+        <Card>
+          <CardContent>
+            <p class={ITEM_META_CLASS} data-notice>
+              {error}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+      {notice === undefined ? null : (
+        <Card>
+          <CardContent>
+            <p class={ITEM_META_CLASS} data-notice>
+              {notice}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+      {created === undefined ? null : <SecretOnce created={created} />}
+
       <Card>
+        {/*
+          **畳んで置く**（冒頭の「登録フォームは畳んでおく」）。失敗して
+          戻ってきたときだけ開く。
+        */}
+        <details class="group" open={registerFailed}>
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-6 [&::-webkit-details-marker]:hidden">
+            <span class="flex flex-col gap-1">
+              <span class="font-medium leading-none">新しいクライアントを登録する</span>
+              <span class="text-sm text-foreground-muted">
+                登録すると client_id が自動で作られます。
+              </span>
+            </span>
+            <span class={cn(getButtonClasses("outline", "sm"), "group-open:hidden")}>開く</span>
+            <span class={cn(getButtonClasses("outline", "sm"), "hidden group-open:inline-flex")}>
+              閉じる
+            </span>
+          </summary>
+          <div class="mt-6 border-t border-border px-6 pt-6">
+            <RegisterForm csrfToken={csrfToken} />
+          </div>
+        </details>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>登録済みのクライアント</CardTitle>
+          <CardDescription>
+            {`${clients.length} 件${disabledCount === 0 ? "" : `（うち失効済み ${disabledCount} 件）`}。見出しを押すと並べ替えられます。`}
+          </CardDescription>
+        </CardHeader>
         <CardContent>
-          <p class={ITEM_META_CLASS} data-notice>
-            {error}
-          </p>
+          {clients.length === 0 ? (
+            <p class={EMPTY_CLASS}>まだ登録されていません。</p>
+          ) : (
+            <div class="flex flex-col gap-3">
+              <input
+                class={INPUT_CLASS}
+                type="search"
+                data-filter="clients-table"
+                placeholder="この一覧から絞り込み"
+                aria-label="クライアントの一覧を絞り込む"
+                hidden
+              />
+              <Table id="clients-table" data-sortable>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead data-sort="text">クライアント</TableHead>
+                    <TableHead data-sort="text">client_id</TableHead>
+                    <TableHead data-sort="text">種別</TableHead>
+                    <TableHead data-sort="text">状態</TableHead>
+                    <TableHead data-sort="text">持ち主</TableHead>
+                    <TableHead data-sort="date">登録</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {clients.map((client) => (
+                    <ClientRow client={client} ownerRefs={ownerRefs} />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </CardContent>
       </Card>
-    )}
-    {notice === undefined ? null : (
-      <Card>
-        <CardContent>
-          <p class={ITEM_META_CLASS} data-notice>
-            {notice}
-          </p>
-        </CardContent>
-      </Card>
-    )}
-    {created === undefined ? null : <SecretOnce created={created} />}
-
-    <Card>
-      <CardHeader>
-        <CardTitle>新しいクライアントを登録する</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form method="post" action="/clients" class={ITEM_BODY_CLASS}>
-          <input type="hidden" name={CSRF_FIELD_NAME} value={csrfToken} />
-          <label class={FIELD_CLASS}>
-            <span class={LABEL_CLASS}>表示名</span>
-            <input class={INPUT_CLASS} type="text" name="name" required maxlength={255} />
-          </label>
-          <fieldset class={FIELD_CLASS}>
-            <span class={LABEL_CLASS}>種別</span>
-            {/*
-              **既定を confidential にしない。** 取り違えると、秘密を
-              持てない SPA に秘密が発行される。選ばせる。
-            */}
-            <label class={ITEM_META_CLASS}>
-              <input type="radio" name="client_type" value="confidential" required /> confidential
-              （サーバー側で client_secret を保管できる）
-            </label>
-            <label class={ITEM_META_CLASS}>
-              <input type="radio" name="client_type" value="public" required /> public （SPA
-              やネイティブアプリ。PKCE を使う）
-            </label>
-          </fieldset>
-          <label class={FIELD_CLASS}>
-            <span class={LABEL_CLASS}>Redirect URI（1 行に 1 つ）</span>
-            {/*
-              **完全一致で照合される。** 末尾のスラッシュ 1 つで認可が
-              通らなくなるので、登録した実物をそのまま書く。
-            */}
-            <textarea class={INPUT_CLASS} name="redirect_uris" rows={3} required />
-          </label>
-          <label class={FIELD_CLASS}>
-            <span class={LABEL_CLASS}>scope（省略すると openid profile email）</span>
-            <input class={INPUT_CLASS} type="text" name="scopes" maxlength={255} />
-          </label>
-          <label class={FIELD_CLASS}>
-            <span class={LABEL_CLASS}>ロゴの URL（省略可。https のみ）</span>
-            <input class={INPUT_CLASS} type="url" name="logo_url" maxlength={2048} />
-          </label>
-          {/*
-            **`is_first_party` の欄は無い。** 契約の入力に項目が無く、
-            ここから同意画面の省略は取れない。一次パーティの登録は
-            `scripts/oauth-client.mjs --first-party` だけに残っている。
-          */}
-          <p class={ITEM_META_CLASS}>
-            ここから登録したクライアントでは、利用者に必ず同意画面が表示されます。
-          </p>
-          <div>
-            <button type="submit" class={getButtonClasses("default")}>
-              登録する
-            </button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
-
-    <Card>
-      <CardHeader>
-        <CardTitle>登録済みのクライアント</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {clients.length === 0 ? (
-          <p class={EMPTY_CLASS}>まだ登録されていません。</p>
-        ) : (
-          <div class="flex flex-col gap-3">
-            <input
-              class={INPUT_CLASS}
-              type="search"
-              data-filter="clients-list"
-              placeholder="この一覧から絞り込み"
-              aria-label="この一覧から絞り込み"
-              hidden
-            />
-            <ul id="clients-list" class={LIST_CLASS}>
-              {clients.map((client) => (
-                <ClientRow client={client} ownerRefs={ownerRefs} />
-              ))}
-            </ul>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  </KiwaShell>
-);
+    </KiwaShell>
+  );
+};

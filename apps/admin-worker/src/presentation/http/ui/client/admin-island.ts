@@ -136,9 +136,10 @@ export function attachSortableTable(table: HTMLTableElement): void {
 /**
  * `data-filter="<id>"` の対象（`<table>` か `<ul>`）から、直接の行を取る。
  *
- * **対象をテーブルに限定しない。** `/clients` の一覧は `<ul>` なので、
- * `tr` と `li` の両方を見る（`README.md` の「絞り込み」を参照——叩き台から
- * 変えた点）。
+ * **対象をテーブルに限定しない。** 当時の `/clients` の一覧が `<ul>`
+ * だったので、`tr` と `li` の両方を見る（`README.md` の「絞り込み」を参照
+ * ——叩き台から変えた点）。`/clients` は #580 で表になり、いま `li` を
+ * 通る画面は無いが、経路は残してある。
  */
 export function rowsOf(target: Element): readonly HTMLElement[] {
   if (target.tagName === "TABLE") {

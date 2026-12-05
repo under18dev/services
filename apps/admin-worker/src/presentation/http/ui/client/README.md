@@ -39,9 +39,10 @@
 <input data-filter="<table か ul の id>" hidden placeholder="この一覧から絞り込み" />
 ```
 
-**叩き台（`<table の id>` 限定）から変えてある。** `/clients` の一覧が
-`<table>` ではなく `<ul>` なので、`id` を持つ `<table>` にも `<ul>` にも
-使えるようにした。対象の直接の子（`<table>` なら `tbody > tr`、`<ul>` なら
+**叩き台（`<table の id>` 限定）から変えてある。** 当時の `/clients` の
+一覧が `<table>` ではなく `<ul>` だったので、`id` を持つ `<table>` にも
+`<ul>` にも使えるようにした（`/clients` は #580 で表になり、いま `<ul>` を
+対象にする画面は無い。`<ul>` の経路は残してある）。対象の直接の子（`<table>` なら `tbody > tr`、`<ul>` なら
 `:scope > li`）を、見えているテキストで部分一致フィルタする。
 
 **文言に「検索」を使わないこと。** サーバー側に `/users/search` のような

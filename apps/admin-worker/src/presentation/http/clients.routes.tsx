@@ -107,10 +107,21 @@ function cameFromDetail(form: FormData): boolean {
  * `userId` はクライアントの対象ではなく**操作した管理者**なので
  * （`delegated-disable-oauth-client.use-case.ts` 等の JSDoc）、ここでは
  * 絞り込みを広げるのではなく、**クライアント全体の管理操作の直近**を
- * イベント名ごとに引いて束ねる**——3b と合意した「出せるものを出し、
- * 絞り込みは別便にする」判断。`resolve` / `authenticate` のように
+ * イベント名ごとに引いて束ねる。この 1 件への絞り込みは、3b と合意した
+ * とおり別便にしていた——それが下の節である。`resolve` / `authenticate` のように
  * リクエストのたびに積む運用ログは対象に含めない（量が桁違いで、
  * 管理操作の記録が埋もれるため）。
+ *
+ * ## 束ねたあと、`metadata.clientId` でこの 1 件に絞る
+ *
+ * 絞らずに出していた頃は、ある 1 件の詳細に**ほかのクライアントの失効**が
+ * 並び、この 1 件が失効したように読めた。5 つのイベントはどれも
+ * `metadata.clientId` を必ず書く（`delegated-*-oauth-client.use-case.ts`）
+ * ので、取ってきた後で絞れる。**RPC 側の絞り込みの口は要らない。**
+ *
+ * 後から絞るぶん、イベントごとに引く件数を 10 から 100 に増やした
+ * （契約の上限は 200）。それでも全体の操作が多ければ、この 1 件の古い
+ * 記録は押し出される——画面の説明でそう断っている。
  */
 const CLIENT_AUDIT_EVENTS = [
   "oauth.client.created",
@@ -120,12 +131,13 @@ const CLIENT_AUDIT_EVENTS = [
   "oauth.client.app_url_changed",
 ] as const;
 
-const PER_EVENT_AUDIT_LIMIT = 10;
+const PER_EVENT_AUDIT_LIMIT = 100;
 const CLIENT_AUDIT_DISPLAY_LIMIT = 20;
 
 async function fetchClientAudit(
   container: Container,
   actorUserId: string,
+  clientId: string,
 ): Promise<readonly AuditLogEntryAdmin[] | null> {
   const settled = await Promise.allSettled(
     CLIENT_AUDIT_EVENTS.map((event) =>
@@ -138,7 +150,9 @@ async function fetchClientAudit(
   for (const result of settled) {
     if (result.status !== "fulfilled" || !result.value.ok) continue;
     anySucceeded = true;
-    entries.push(...result.value.value.entries);
+    entries.push(
+      ...result.value.value.entries.filter((entry) => entry.metadata?.["clientId"] === clientId),
+    );
   }
   // **全滅したときだけ `null`。** 一部しか取れなくても、取れた分は出す
   // ——`users.routes.tsx` の `entriesOf` と同じ「部分失敗で全消しにしない」判断。
@@ -194,7 +208,7 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
     const session = c.get("session");
     const clientType = form.get("client_type")?.toString();
     if (clientType !== "confidential" && clientType !== "public") {
-      return renderClientsPage(c, { error: "種別を選んでください。" });
+      return renderClientsPage(c, { error: "種別を選んでください。", registerFailed: true });
     }
 
     const redirectUris = redirectUrisFromForm(form.get("redirect_uris")?.toString() ?? "");
@@ -214,7 +228,10 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
     });
 
     if (!result.ok) {
-      return renderClientsPage(c, { error: createFailureMessage(result.error.code) });
+      return renderClientsPage(c, {
+        error: createFailureMessage(result.error.code),
+        registerFailed: true,
+      });
     }
 
     return renderClientsPage(c, { created: result.value });
@@ -421,7 +438,7 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
  */
 async function renderClientsPage(
   c: Context<AppBindings>,
-  extra: { created?: CreatedClient; error?: string; notice?: string },
+  extra: { created?: CreatedClient; error?: string; notice?: string; registerFailed?: boolean },
 ): Promise<Response> {
   const container = c.get("container");
   const session = c.get("session");
@@ -450,6 +467,7 @@ async function renderClientsPage(
       {...(extra.created === undefined ? {} : { created: extra.created })}
       {...(extra.error === undefined ? {} : { error: extra.error })}
       {...(extra.notice === undefined ? {} : { notice: extra.notice })}
+      registerFailed={extra.registerFailed ?? false}
     />,
   );
 }
@@ -492,7 +510,7 @@ async function renderClientDetailPage(
 
   const [ownerRefs, auditEntries] = await Promise.all([
     resolveUserRefs(container.identityAdmin, session.sub, [client.ownerUserId]),
-    fetchClientAudit(container, session.sub),
+    fetchClientAudit(container, session.sub, client.clientId),
   ]);
 
   // **監査ログの「操作した管理者」も名前で出す**（#482）。`auditEntries`
