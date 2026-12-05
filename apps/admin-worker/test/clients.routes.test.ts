@@ -175,6 +175,8 @@ describe("GET /clients", () => {
     expect(html).toContain('name="redirect_uris"');
     expect(html).toContain('name="scopes"');
     expect(html).toContain('name="logo_url"');
+    // **畳んで置く**（`clients-page.tsx` の冒頭）。開くのは登録に失敗して戻ったときだけ。
+    expect(html).toContain('<details class="group">');
   });
 
   /**
@@ -372,7 +374,7 @@ describe("GET /clients/:clientId（#473）", () => {
               actor: "admin-worker",
               outcome: "success",
               reason: null,
-              metadata: null,
+              metadata: { clientId: "app_0001" },
               ipHash: null,
               userAgent: null,
               createdAt: "2026-10-01T00:00:00.000Z",
@@ -610,7 +612,7 @@ describe("GET /clients/:clientId（#473）", () => {
                 actor: "admin-worker",
                 outcome: "success",
                 reason: null,
-                metadata: null,
+                metadata: { clientId: "app_0001" },
                 ipHash: null,
                 userAgent: null,
                 createdAt: "2026-10-01T00:00:00.000Z",
@@ -660,7 +662,7 @@ describe("GET /clients/:clientId（#473）", () => {
               actor: "admin-worker",
               outcome: "success",
               reason: null,
-              metadata: null,
+              metadata: { clientId: "app_0001" },
               ipHash: null,
               userAgent: null,
               createdAt: "2026-10-02T00:00:00.000Z",
@@ -683,6 +685,68 @@ describe("GET /clients/:clientId（#473）", () => {
     expect(html).toContain("oauth.client.enabled");
   });
 
+  /**
+   * **ほかのクライアントの記録を出さない。** 絞らずに出していた頃は、
+   * ある 1 件の詳細にほかのクライアントの失効が並び、この 1 件が失効した
+   * ように読めた（`fetchClientAudit` の JSDoc）。
+   */
+  it("監査ログは metadata.clientId がこの 1 件のものだけを出し、詳細の列から clientId を落とす", async () => {
+    const sessionCookie = await loginAsApproved();
+    const entry = (id: string, event: string, metadata: Record<string, unknown> | null) => ({
+      id,
+      event,
+      userId: "usr_admin",
+      actor: "admin-worker",
+      outcome: "success" as const,
+      reason: null,
+      metadata,
+      ipHash: null,
+      userAgent: null,
+      createdAt: "2026-10-01T00:00:00.000Z",
+    });
+    const { rpc } = fakeIdentityAdmin({
+      getOAuthClient: async (): Promise<GetOAuthClientDelegatedResult> =>
+        rpcOk(client({ clientId: "app_0001" })),
+      listAuditLogs: async (input) => {
+        if (input.event === "oauth.client.disabled") {
+          return rpcOk({
+            entries: [entry("aud_other", "oauth.client.disabled", { clientId: "app_other" })],
+            nextCursor: null,
+          });
+        }
+        if (input.event === "oauth.client.owner_changed") {
+          return rpcOk({
+            entries: [
+              entry("aud_mine", "oauth.client.owner_changed", {
+                clientId: "app_0001",
+                previousOwnerUserId: "usr_prev",
+              }),
+              entry("aud_no_meta", "oauth.client.owner_changed", null),
+            ],
+            nextCursor: null,
+          });
+        }
+        return rpcOk({ entries: [], nextCursor: null });
+      },
+    });
+    const app = createApp({ approvals: fakeApprovals([SUB]), identityAdmin: rpc });
+
+    const response = await app.fetch(
+      new Request(`${ORIGIN}/clients/app_0001`, { headers: { Cookie: sessionCookie } }),
+      env,
+      executionContext(),
+    );
+
+    const html = await response.text();
+    expect(html).toContain("oauth.client.owner_changed");
+    expect(html).toContain("持ち主の変更");
+    expect(html).not.toContain("oauth.client.disabled");
+    expect(html).not.toContain("app_other");
+    // 詳細の列には clientId 以外だけを残す。
+    expect(html).toContain("{&quot;previousOwnerUserId&quot;:&quot;usr_prev&quot;}");
+    expect(html).not.toContain("&quot;clientId&quot;");
+  });
+
   it("持ち主と、監査ログの「操作した管理者」の両方を名前で出す（#482）", async () => {
     const sessionCookie = await loginAsApproved();
     const { rpc } = fakeIdentityAdmin({
@@ -699,7 +763,7 @@ describe("GET /clients/:clientId（#473）", () => {
                 actor: "admin-worker",
                 outcome: "success",
                 reason: null,
-                metadata: null,
+                metadata: { clientId: "app_0001" },
                 ipHash: null,
                 userAgent: null,
                 createdAt: "2026-10-01T00:00:00.000Z",
@@ -916,6 +980,8 @@ describe("POST /clients（登録）", () => {
     expect(calls.createOAuthClient).toHaveLength(0);
     const html = await response.text();
     expect(html).toContain("種別を選んでください。");
+    // 失敗して戻ったら、直すべきフォームを開いて出す。
+    expect(html).toMatch(/<details class="group" open/);
   });
 
   it("CSRF が通れば createOAuthClient を actorUserId 付きで呼び、200 でそのまま描く（PRG を挟まない）", async () => {
@@ -1588,8 +1654,9 @@ describe("GET /clients（持ち主の表示、#482）", () => {
     expect(html).toContain('href="/users/usr_alice"');
     // **「不明」と書かない**（#471 と同じ方針）。先頭 8 文字 + `…` を出す。
     expect(html).toContain("usr_does…");
-    expect(html).not.toContain("持ち主: usr_does_not_resolve");
-    expect(html).toContain("持ち主: <span");
+    expect(html).not.toContain(">usr_does_not_resolve<");
+    // 持ち主の居ない行は、持ち主の列に — を出す（空欄だと取り損ねに見える）。
+    expect(html).toMatch(/<td[^>]*><span class="[^"]*">—<\/span><\/td>/);
   });
 });
 
@@ -1766,7 +1833,12 @@ describe("POST /clients/owner", () => {
 });
 
 describe("GET /clients（表示用 URL の表示）", () => {
-  it("URL があれば出し、無ければ — を出す", async () => {
+  /**
+   * **一覧には出さない。** 一覧は「どれを開くか」を決める材料だけに絞り、
+   * 表示用 URL は詳細の概要タブで読む（`clients-page.tsx` の冒頭）。
+   * 詳細側の表示は `GET /clients/:clientId` の describe が見ている。
+   */
+  it("一覧には表示用 URL を出さない（詳細で読む）", async () => {
     const sessionCookie = await loginAsApproved();
     const { rpc } = fakeIdentityAdmin({
       listOAuthClients: async () =>
@@ -1784,8 +1856,8 @@ describe("GET /clients（表示用 URL の表示）", () => {
     );
 
     const html = await response.text();
-    expect(html).toContain("表示用 URL: https://app.example/");
-    expect(html).toContain("表示用 URL: —");
+    expect(html).not.toContain("https://app.example/");
+    expect(html).toContain('href="/clients/app_with_url"');
   });
 });
 

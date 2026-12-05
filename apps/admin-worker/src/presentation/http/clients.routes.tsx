@@ -111,6 +111,17 @@ function cameFromDetail(form: FormData): boolean {
  * 絞り込みは別便にする」判断。`resolve` / `authenticate` のように
  * リクエストのたびに積む運用ログは対象に含めない（量が桁違いで、
  * 管理操作の記録が埋もれるため）。
+ *
+ * ## 束ねたあと、`metadata.clientId` でこの 1 件に絞る
+ *
+ * 絞らずに出していた頃は、ある 1 件の詳細に**ほかのクライアントの失効**が
+ * 並び、この 1 件が失効したように読めた。5 つのイベントはどれも
+ * `metadata.clientId` を必ず書く（`delegated-*-oauth-client.use-case.ts`）
+ * ので、取ってきた後で絞れる。**RPC 側の絞り込みの口は要らない。**
+ *
+ * 後から絞るぶん、イベントごとに引く件数を 10 から 100 に増やした
+ * （契約の上限は 200）。それでも全体の操作が多ければ、この 1 件の古い
+ * 記録は押し出される——画面の説明でそう断っている。
  */
 const CLIENT_AUDIT_EVENTS = [
   "oauth.client.created",
@@ -120,12 +131,13 @@ const CLIENT_AUDIT_EVENTS = [
   "oauth.client.app_url_changed",
 ] as const;
 
-const PER_EVENT_AUDIT_LIMIT = 10;
+const PER_EVENT_AUDIT_LIMIT = 100;
 const CLIENT_AUDIT_DISPLAY_LIMIT = 20;
 
 async function fetchClientAudit(
   container: Container,
   actorUserId: string,
+  clientId: string,
 ): Promise<readonly AuditLogEntryAdmin[] | null> {
   const settled = await Promise.allSettled(
     CLIENT_AUDIT_EVENTS.map((event) =>
@@ -138,7 +150,9 @@ async function fetchClientAudit(
   for (const result of settled) {
     if (result.status !== "fulfilled" || !result.value.ok) continue;
     anySucceeded = true;
-    entries.push(...result.value.value.entries);
+    entries.push(
+      ...result.value.value.entries.filter((entry) => entry.metadata?.["clientId"] === clientId),
+    );
   }
   // **全滅したときだけ `null`。** 一部しか取れなくても、取れた分は出す
   // ——`users.routes.tsx` の `entriesOf` と同じ「部分失敗で全消しにしない」判断。
@@ -492,7 +506,7 @@ async function renderClientDetailPage(
 
   const [ownerRefs, auditEntries] = await Promise.all([
     resolveUserRefs(container.identityAdmin, session.sub, [client.ownerUserId]),
-    fetchClientAudit(container, session.sub),
+    fetchClientAudit(container, session.sub, client.clientId),
   ]);
 
   // **監査ログの「操作した管理者」も名前で出す**（#482）。`auditEntries`
