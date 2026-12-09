@@ -247,9 +247,11 @@ export function registerClientsRoutes(app: Hono<AppBindings>): void {
    * ## 2 段階確認（指摘: 3b、運用者の判断が出るまでの暫定）
    *
    * `confirm=true` が付いていない 1 回目は、**実際には何も変えず**確認
-   * カードを返すだけにする（`/approvals/:sub/revoke` と同じ形）。対になる
-   * enable ルートが無く元に戻せないため——詳しい理由は
-   * `client-detail-page.tsx` の JSDoc「失効は確認を挟む」を参照。
+   * カードを返すだけにする（`/approvals/:sub/revoke` と同じ形）。#548 の
+   * 時点では対になる enable ルートが無く、元に戻せなかったため。#551 で
+   * `POST /clients/enable` が入って戻せるようになったが、確認段はそのまま
+   * 残している——詳しい経緯は `client-detail-page.tsx` の JSDoc「失効は
+   * 確認を挟む」と「有効化は確認を挟まない」を参照。
    *
    * **一覧（`toDetail === false`）から来た場合は確認カードを出さない。**
    * `clients-page.tsx` 側には確認カードの markup が無い（#508 でこの画面
