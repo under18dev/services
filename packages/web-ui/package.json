@@ -24,12 +24,12 @@
   },
   "devDependencies": {
     "@types/fontkit": "2.0.9",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/subset-font": "2.3.0",
     "esbuild": "0.28.2",
     "fontkit": "3.0.0",
-    "prettier": "3.10.1",
-    "subset-font": "2.9.0",
+    "prettier": "3.10.2",
+    "subset-font": "2.10.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }
