@@ -48,11 +48,11 @@
     "check:threat-model-refs": "node scripts/check-threat-model-refs.mjs"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261116.1",
-    "@types/node": "26.6.6",
-    "eslint": "10.15.0",
-    "prettier": "3.10.1",
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.72.2"
+    "typescript-eslint": "8.74.0"
   }
 }
