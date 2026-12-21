@@ -31,14 +31,14 @@
     "build:client": "node scripts/build-client.mjs"
   },
   "dependencies": {
-    "@simplewebauthn/server": "14.1.0",
+    "@simplewebauthn/server": "14.2.0",
     "@u18/contracts": "workspace:*",
     "@u18/db": "workspace:*",
     "@u18/domain": "workspace:*",
     "@u18/web-ui": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.20",
-    "jose": "6.2.18",
+    "jose": "6.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
